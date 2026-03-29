@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
-import QuickLook
+import RealityKit
+import ARKit
 
 public class SwiftNativeArViewerPlugin: NSObject, FlutterPlugin {
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -10,62 +11,102 @@ public class SwiftNativeArViewerPlugin: NSObject, FlutterPlugin {
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    if(call.method == "launchAR")
-    {
-      if let resourceURL = call.arguments as? String {
-        if let rootViewController = topViewController() {
-          let quickLookVC = QuickLookViewController([resourceURL])
-          rootViewController.present(quickLookVC, animated: true)
-          result(true)
-        }
-      }
+    guard call.method == "launchAR" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+
+    guard let args = call.arguments as? [String: Any],
+          let path = args["path"] as? String else {
       result(false)
+      return
+    }
+
+    let scale = args["scale"] as? Double ?? 1.0
+
+    guard let rootViewController = topViewController() else {
+      result(false)
+      return
+    }
+
+    let arVC = ARModelViewController(filePath: path, scale: scale)
+    arVC.modalPresentationStyle = .fullScreen
+    rootViewController.present(arVC, animated: true) {
+      result(true)
     }
   }
 
   private func topViewController() -> UIViewController? {
-    let keyWindow = UIApplication.shared.windows.filter {$0.isKeyWindow}.first
-
+    let keyWindow = UIApplication.shared.windows.filter { $0.isKeyWindow }.first
     if var topController = keyWindow?.rootViewController {
       while let presentedViewController = topController.presentedViewController {
-          topController = presentedViewController
-        }
+        topController = presentedViewController
+      }
       return topController
     }
     return nil
   }
 }
-class QuickLookViewController: UIViewController, QLPreviewControllerDataSource {
-    
-    var urlsOfResources: [String]
-    var shownResource: Bool = false
-    
-    init(_ resourceURLs: [String]) {
-        self.urlsOfResources = resourceURLs.map{ "file://\($0)"}
-        super.init(nibName: nil, bundle: nil)
+
+class ARModelViewController: UIViewController {
+  private let filePath: String
+  private let scale: Double
+  private var arView: ARView!
+
+  init(filePath: String, scale: Double) {
+    self.filePath = filePath
+    self.scale = scale
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+
+    arView = ARView(frame: view.bounds)
+    arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(arView)
+
+    let config = ARWorldTrackingConfiguration()
+    config.planeDetection = .horizontal
+    arView.session.run(config)
+
+    let fileURL = URL(fileURLWithPath: filePath)
+
+    do {
+      let modelEntity = try ModelEntity.loadModel(contentsOf: fileURL)
+      modelEntity.scale = SIMD3<Float>(repeating: Float(scale))
+
+      let anchor = AnchorEntity(.plane(.horizontal, classification: .any, minimumBounds: .zero))
+      anchor.addChild(modelEntity)
+      arView.scene.addAnchor(anchor)
+    } catch {
+      dismiss(animated: true)
+      return
     }
-    
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-    
-    override func viewDidAppear(_ animated: Bool) {
-        if !shownResource {
-            let previewController = QLPreviewController()
-            previewController.dataSource = self
-            present(previewController, animated: true)
-            shownResource = true
-        } else {
-            self.dismiss(animated: true)
-        }
-    }
-    
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
-        return self.urlsOfResources.count
-    }
-    
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-        let url = URL(string: self.urlsOfResources[index])!
-        return url as QLPreviewItem
-    }
+
+    let closeButton = UIButton(type: .system)
+    closeButton.setTitle("Close", for: .normal)
+    closeButton.setTitleColor(.white, for: .normal)
+    closeButton.backgroundColor = UIColor.black.withAlphaComponent(0.5)
+    closeButton.layer.cornerRadius = 8
+    closeButton.translatesAutoresizingMaskIntoConstraints = false
+    closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+    view.addSubview(closeButton)
+
+    NSLayoutConstraint.activate([
+      closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+      closeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+      closeButton.widthAnchor.constraint(equalToConstant: 80),
+      closeButton.heightAnchor.constraint(equalToConstant: 40),
+    ])
+  }
+
+  @objc private func closeTapped() {
+    arView.session.pause()
+    dismiss(animated: true)
+  }
 }

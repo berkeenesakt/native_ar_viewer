@@ -16,5 +16,5 @@ abstract class NativeArViewerPlatform extends PlatformInterface {
     _instance = instance;
   }
 
-  Future<bool?> launchAR(String url);
+  Future<bool?> launchAR(String url, {double scale = 1.0});
 }

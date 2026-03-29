@@ -10,11 +10,15 @@ class MethodChannelNativeArViewer extends NativeArViewerPlatform {
   final methodChannel = const MethodChannel('native_ar_viewer');
 
   @override
-  Future<bool?> launchAR(String url) async {
+  Future<bool?> launchAR(String url, {double scale = 1.0}) async {
     var data = Uri.parse("https://arvr.google.com/scene-viewer/1.0").replace(
         queryParameters: <String, dynamic>{'file': url, 'mode': 'ar_only'});
 
-    return await methodChannel.invokeMethod<bool>('launchAR',
-        Platform.isAndroid ? <String, dynamic>{'data': data.toString()} : url);
+    return await methodChannel.invokeMethod<bool>(
+      'launchAR',
+      Platform.isAndroid
+          ? <String, dynamic>{'data': data.toString()}
+          : <String, dynamic>{'path': url, 'scale': scale},
+    );
   }
 }
